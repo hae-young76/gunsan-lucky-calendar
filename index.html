@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>나의 행운 달력</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:15px;
+ background:linear-gradient(145deg,#211306,#73501b,#211306);
+ color:#fff1bd;
+ font-family:Arial,sans-serif;
+}
+.app{max-width:480px;margin:auto}
+header{text-align:center;padding:18px 0}
+h1{color:#ffd76a;margin:5px;font-size:27px}
+header p{color:#e8c77c}
+.weather{
+ background:linear-gradient(120deg,#8a5b15,#d7a83d);
+ border:1px solid #ffe49a;border-radius:16px;
+ padding:16px;text-align:center;margin-bottom:17px;
+ color:#fff;
+}
+.weather strong{font-size:20px}
+.month{
+ display:flex;justify-content:space-between;
+ align-items:center;margin:15px 0;
+}
+.month button,.actions button{
+ background:#d5a43c;color:#281600;
+ border:0;border-radius:8px;padding:9px 14px;
+ font-size:16px;font-weight:bold;
+}
+#monthTitle{font-size:21px;color:#ffdc80}
+.grid{
+ display:grid;grid-template-columns:repeat(7,1fr);
+ gap:4px;text-align:center;
+}
+.week{padding:9px 0;color:#ffe4a0;font-size:13px}
+.day{
+ min-height:78px;padding:5px 1px;
+ background:#3b2917;border:1px solid #82612c;
+ border-radius:7px;color:white;
+ cursor:pointer;overflow:hidden;
+}
+.day.selected{border:2px solid #ffe06b;background:#79551d}
+.day .num{font-size:14px}
+.day .icon{font-size:19px;margin:4px 0}
+.day .temp{font-size:9px;color:#ffe5a5}
+.day .memo{font-size:10px;color:#ffdf64}
+.sun{color:#ff8989}
+.sat{color:#8fc9ff}
+.detail{
+ margin-top:18px;padding:16px;
+ background:#3b2917;border:1px solid #d5a43c;
+ border-radius:13px;
+}
+.detail h3{margin-top:0;color:#ffdc80}
+textarea{
+ width:100%;height:85px;padding:10px;
+ border-radius:8px;border:1px solid #d5a43c;
+ background:#fff9e9;font-size:15px;
+}
+.actions{display:flex;gap:8px;margin-top:10px}
+.actions button{flex:1}
+.info{text-align:center;font-size:11px;color:#d6bd8a;margin:18px 0}
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+ <div style="font-size:30px">🍀 💰 🌳</div>
+ <h1>나의 행운 달력</h1>
+ <p>행복과 재물이 가득한 하루</p>
+</header>
+
+<div class="weather">
+ <strong>📍 전북 군산시</strong>
+ <div id="todayWeather" style="margin-top:10px">
+ 날씨 정보를 불러오는 중...
+ </div>
+</div>
+
+<div class="month">
+ <button onclick="moveMonth(-1)">◀</button>
+ <strong id="monthTitle"></strong>
+ <button onclick="moveMonth(1)">▶</button>
+</div>
+
+<div class="grid" id="calendar"></div>
+
+<div class="detail">
+ <h3 id="selectedTitle">날짜를 선택하세요</h3>
+ <div id="selectedWeather">날씨 정보</div>
+ <p>📝 오늘의 메모</p>
+ <textarea id="memo" placeholder="일정이나 기억할 내용을 적어주세요."></textarea>
+ <div class="actions">
+  <button onclick="saveMemo()">메모 저장</button>
+  <button onclick="deleteMemo()">삭제</button>
+ </div>
+</div>
+
+<p class="info">
+ 날씨: Open-Meteo 자료 · 메모: 휴대폰에 저장<br>
+ 나만의 소중한 하루하루를 기록하세요 ❤️
+</p>
+</div>
+
+<script>
+const lat=35.9676, lon=126.7368;
+const pad=n=>String(n).padStart(2,'0');
+const key=(y,m,d)=>`${y}-${pad(m)}-${pad(d)}`;
+const now=new Date();
+let year=now.getFullYear(), month=now.getMonth();
+let selected=key(year,month+1,now.getDate());
+let weatherData={};
+let memos=JSON.parse(localStorage.getItem('luckyMemos')||'{}');
+
+function icon(code){
+ if(code===0)return '☀️ 맑음';
+ if(code<=2)return '🌤️ 구름 조금';
+ if(code===3)return '☁️ 흐림';
+ if(code<=48)return '🌫️ 안개';
+ if(code<=57)return '🌦️ 이슬비';
+ if(code<=67)return '🌧️ 비';
+ if(code<=77)return '❄️ 눈';
+ if(code<=82)return '🌧️ 소나기';
+ if(code<=86)return '❄️ 눈';
+ return '⛈️ 천둥번개';
+}
+
+function addDays(s,n){
+ let d=new Date(s+'T12:00:00Z');
+ d.setUTCDate(d.getUTCDate()+n);
+ return d.toISOString().slice(0,10);
+}
+
+async function loadWeather(){
+ try{
+  const today=new Intl.DateTimeFormat('en-CA',{
+   timeZone:'Asia/Seoul'
+  }).format(new Date());
+
+  const start=addDays(today,-365);
+  const yesterday=addDays(today,-1);
+
+  const base='latitude='+lat+'&longitude='+lon+
+   '&daily=weather_code,temperature_2m_max,temperature_2m_min'+
+   '&timezone=Asia%2FSeoul';
+
+  const urls=[
+   'https://archive-api.open-meteo.com/v1/archive?'+base+
+   '&start_date='+start+'&end_date='+yesterday,
+   'https://api.open-meteo.com/v1/forecast?'+base+
+   '&forecast_days=16'
+  ];
+
+  const results=await Promise.all(urls.map(u=>fetch(u)));
+  for(const r of results){
+   if(!r.ok)throw Error('날씨 조회 실패');
+  }
+
+  for(const r of results){
+   const data=await r.json();
+   const d=data.daily;
+   d.time.forEach((date,i)=>{
+    weatherData[date]={
+     code:d.weather_code[i],
+     max:d.temperature_2m_max[i],
+     min:d.temperature_2m_min[i]
+    };
+   });
+  }
+
+  document.getElementById('todayWeather').innerHTML=
+   '오늘 '+(weatherData[today]?
+   icon(weatherData[today].code)+' · 최고 '+
+   weatherData[today].max+'° / 최저 '+
+   weatherData[today].min+'°':'날씨 확인 중');
+
+  render();
+ }catch(e){
+  document.getElementById('todayWeather').textContent=
+   '날씨 연결 실패 · 인터넷을 확인해 주세요.';
+ }
+}
+
+function render(){
+ document.getElementById('monthTitle').textContent=
+  year+'년 '+(month+1)+'월';
+
+ const cal=document.getElementById('calendar');
+ cal.innerHTML='';
+
+ ['일','월','화','수','목','금','토'].forEach((w,i)=>{
+  let el=document.createElement('div');
+  el.className='week '+(i===0?'sun':i===6?'sat':'');
+  el.textContent=w;cal.appendChild(el);
+ });
+
+ const first=new Date(year,month,1).getDay();
+ const total=new Date(year,month+1,0).getDate();
+
+ for(let i=0;i<first;i++){
+  cal.appendChild(document.createElement('div'));
+ }
+
+ for(let d=1;d<=total;d++){
+  const k=key(year,month+1,d);
+  const w=weatherData[k];
+  const el=document.createElement('div');
+  el.className='day'+(selected===k?' selected':'');
+  const dow=new Date(year,month,d).getDay();
+  const color=dow===0?'sun':dow===6?'sat':'';
+  el.innerHTML=
+   `<div class="num ${color}">${d}</div>`+
+   `<div class="icon">${w?icon(w.code).split(' ')[0]:'·'}</div>`+
+   `<div class="temp">${w?w.max+'°/'+w.min+'°':' '}</div>`+
+   `<div class="memo">${memos[k]?'📝':''}</div>`;
+  el.onclick=()=>selectDate(k);
+  cal.appendChild(el);
+ }
+}
+
+function selectDate(k){
+ selected=k;
+ document.getElementById('selectedTitle').textContent=k;
+ const w=weatherData[k];
+ document.getElementById('selectedWeather').textContent=
+  w?icon(w.code)+' · 최고 '+w.max+'° / 최저 '+w.min+'°':
+  '날씨 자료가 아직 없습니다.';
+ document.getElementById('memo').value=memos[k]||'';
+ render();
+}
+
+function saveMemo(){
+ const v=document.getElementById('memo').value.trim();
+ if(v)memos[selected]=v;
+ else delete memos[selected];
+ localStorage.setItem('luckyMemos',JSON.stringify(memos));
+ render();
+ alert('메모가 저장되었습니다 ❤️');
+}
+
+function deleteMemo(){
+ delete memos[selected];
+ localStorage.setItem('luckyMemos',JSON.stringify(memos));
+ document.getElementById('memo').value='';
+ render();
+ alert('메모를 삭제했습니다.');
+}
+
+function moveMonth(n){
+ month+=n;
+ if(month<0){month=11;year--}
+ if(month>11){month=0;year++}
+ selected=key(year,month+1,1);
+ selectDate(selected);
+}
+
+render();
+selectDate(selected);
+loadWeather();
+setInterval(loadWeather,6*60*60*1000);
+</script>
+</body>
+</html>
